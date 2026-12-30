@@ -17,8 +17,8 @@ type LeaveRequest = {
   address: string
   status: string
   created_at: string
-  half_day: boolean
-  half_day_shift: string | null
+  // half_day: boolean // DI-COMMENT: cuti setengah hari dinonaktifkan
+  // half_day_shift: string | null // DI-COMMENT: cuti setengah hari dinonaktifkan
   annual_leave_cut: boolean
   durasi_hari_kerja?: number
 }
@@ -34,8 +34,8 @@ export default function PengajuanCutiPage() {
   const [endDate, setEndDate] = useState('')
   const [reason, setReason] = useState('')
   const [address, setAddress] = useState('')
-  const [halfDay, setHalfDay] = useState(false)
-  const [halfDayShift, setHalfDayShift] = useState<'pagi' | 'siang' | ''>('')
+  // const [halfDay, setHalfDay] = useState(false) // DI-COMMENT: cuti setengah hari dinonaktifkan
+  // const [halfDayShift, setHalfDayShift] = useState<'pagi' | 'siang' | ''>('') // DI-COMMENT: cuti setengah hari dinonaktifkan
   const [annualLeaveCut, setAnnualLeaveCut] = useState(true)
   
   // State Data & UI
@@ -99,7 +99,8 @@ export default function PengajuanCutiPage() {
     const { data: requests, error } = await supabase
       .from('leave_requests')
       .select(
-        'id, leave_type, start_date, end_date, reason, address, status, created_at, half_day, half_day_shift, annual_leave_cut, durasi_hari_kerja'
+        // 'id, leave_type, start_date, end_date, reason, address, status, created_at, half_day, half_day_shift, annual_leave_cut, durasi_hari_kerja'
+        'id, leave_type, start_date, end_date, reason, address, status, created_at, annual_leave_cut, durasi_hari_kerja'
       )
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
@@ -197,8 +198,8 @@ export default function PengajuanCutiPage() {
       p_end_date: endDate,
       p_reason: reason,
       p_address: address,
-      p_half_day: halfDay,
-      p_half_day_shift: halfDayShift || null,
+      p_half_day: false, // DI-COMMENT: sebelumnya `halfDay`
+      p_half_day_shift: null, // DI-COMMENT: sebelumnya `halfDayShift || null`
       p_annual_leave_cut: annualLeaveCut,
       p_surat_sakit_url: fileUrl,
     })
@@ -214,8 +215,8 @@ export default function PengajuanCutiPage() {
       setEndDate('')
       setReason('')
       setAddress('')
-      setHalfDay(false)
-      setHalfDayShift('')
+      // setHalfDay(false) // DI-COMMENT: cuti setengah hari dinonaktifkan
+      // setHalfDayShift('') // DI-COMMENT: cuti setengah hari dinonaktifkan
       setSuratSakitFile(null)
       fetchLeaveRequests()
     }
@@ -318,6 +319,7 @@ export default function PengajuanCutiPage() {
 
             {/* 6. Opsi Tambahan */}
             <div className="flex flex-col gap-2 pt-2">
+              {/* DI-COMMENT: Checkbox & pilihan sesi cuti setengah hari dinonaktifkan
               <div className="flex items-center gap-2">
                 <input type="checkbox" id="halfDay" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} />
                 <label htmlFor="halfDay" className="text-sm">Cuti Setengah Hari</label>
@@ -333,6 +335,7 @@ export default function PengajuanCutiPage() {
                   </select>
                 </div>
               )}
+              */}
 
               {leaveType === 'Cuti Tahunan' && (
                 <div className="flex items-center space-x-2">
@@ -401,7 +404,8 @@ export default function PengajuanCutiPage() {
                         {lr.start_date} s.d. {lr.end_date}
                       </td>
                       <td className="p-3 border text-center text-gray-600">
-                        {lr.half_day ? '½ Hari' : `${lr.durasi_hari_kerja ?? '-'} Hari`}
+                        {/* DI-COMMENT: {lr.half_day ? '½ Hari' : `${lr.durasi_hari_kerja ?? '-'} Hari`} */}
+                        {`${lr.durasi_hari_kerja ?? '-'} Hari`}
                       </td>
                       <td className="p-3 border text-center">
                         <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
