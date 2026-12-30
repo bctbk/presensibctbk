@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { ArrowLeft, Camera, Clock } from 'lucide-react';
+import { Clock, ArrowLeft } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { toast } from 'react-hot-toast';
@@ -21,64 +21,35 @@ const OFFICE_LOCATION: {
 );
 
 const WIB_OFFSET = 7 * 60 * 60 * 1000;
-
 const getTodayWIB = () =>
   new Date(Date.now() + WIB_OFFSET).toISOString().split('T')[0];
 
 export default function CheckInPage() {
   const router = useRouter();
-
   const [mounted, setMounted] = useState(false);
   const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
-  const [todayDate, setTodayDate] = useState<string>('');
-  const [todayDateWib, setTodayDateWib] = useState<string>('');
-
   const [location, setLocation] = useState<{ lat: number; lon: number } | null>(null);
   const [distance, setDistance] = useState<number | null>(null);
-  const [address, setAddress] = useState('Mencari alamat...');
-  const [locationStatus, setLocationStatus] = useState('Mencari lokasi...');
+  const [address, setAddress] = useState<string>('Mencari alamat...');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [locationStatus, setLocationStatus] = useState<string>('Mencari lokasi...');
   const [shift, setShift] = useState<'pagi' | 'malam'>('pagi');
+  const [todayDate, setTodayDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [todayDateWib, setTodayDateWib] = useState<string>(() => getTodayWIB());
+
   const [userId, setUserId] = useState<string | null>(null);
   const [canCheckIn, setCanCheckIn] = useState(true);
 
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-
-  const [photo, setPhoto] = useState<string | null>(null);
-  const [cameraOpen, setCameraOpen] = useState(false);
-
-  const stopCameraStream = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  }, []);
-
+  // --- Realtime clock (render setelah mounted agar bebas hydration mismatch) ---
   useEffect(() => {
     setMounted(true);
-    setTodayDate(new Date().toISOString().split('T')[0]);
-    setTodayDateWib(getTodayWIB());
-  }, []);
-
-  useEffect(() => {
-    return () => stopCameraStream();
-  }, [stopCameraStream]);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
+    setCurrentTime(new Date());
+    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
+  // --- Reset otomatis setiap hari ---
   useEffect(() => {
-    if (!todayDate) return;
-
     const timer = setInterval(() => {
       const now = new Date();
       const todayStr = now.toISOString().split('T')[0];
@@ -90,13 +61,12 @@ export default function CheckInPage() {
         setAddress('Mencari alamat...');
         setLocationStatus('Mencari lokasi...');
         setIsSubmitting(false);
-        setPhoto(null);
       }
     }, 60000);
-
     return () => clearInterval(timer);
   }, [todayDate]);
 
+  // --- Ambil lokasi GPS ---
   const fetchLocation = useCallback(async () => {
     if (!navigator.geolocation) {
       setLocationStatus('Geolocation tidak didukung browser ini.');
@@ -148,6 +118,21 @@ export default function CheckInPage() {
     fetchLocation();
   }, [fetchLocation]);
 
+  const formattedTime = currentTime.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZone: 'Asia/Jakarta',
+  });
+  const formattedDate = currentTime.toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'Asia/Jakarta',
+  });
+
+  // --- Ambil user ID saat login ---
   useEffect(() => {
     const fetchUser = async () => {
       const {
@@ -158,9 +143,10 @@ export default function CheckInPage() {
     fetchUser();
   }, []);
 
+  // --- Cek apakah user sudah absen hari ini ---
   useEffect(() => {
     const checkAttendance = async () => {
-      if (!userId || !todayDateWib) return;
+      if (!userId) return;
       const { data, error } = await supabase
         .from('attendances')
         .select('id')
@@ -178,94 +164,10 @@ export default function CheckInPage() {
     checkAttendance();
   }, [todayDateWib, shift, userId]);
 
-  const openCamera = async () => {
-    try {
-      stopCameraStream();
-      setCameraOpen(true);
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: 'user',
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      });
-
-      streamRef.current = stream;
-
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-    } catch (err) {
-      console.error(err);
-      setCameraOpen(false);
-      toast.error('Kamera tidak dapat diakses. Pastikan izin kamera diaktifkan.');
-    }
-  };
-
-  const capturePhoto = () => {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas) return;
-
-    const TARGET_WIDTH = 540;
-    const TARGET_HEIGHT = 720;
-    canvas.width = TARGET_WIDTH;
-    canvas.height = TARGET_HEIGHT;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const now = new Date();
-    const dateText = now.toLocaleDateString('id-ID', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      timeZone: 'Asia/Jakarta',
-    });
-    const timeText = now.toLocaleTimeString('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: 'Asia/Jakarta',
-    });
-    const latText = location?.lat ? location.lat.toFixed(5) : '-';
-    const lonText = location?.lon ? location.lon.toFixed(5) : '-';
-    const distanceText = distance !== null ? `${distance.toFixed(1)} meter` : '-';
-    const shortAddress = address ? address.substring(0, 38) : 'Lokasi tidak tersedia';
-
-    ctx.drawImage(video, 0, 0, TARGET_WIDTH, TARGET_HEIGHT);
-
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillRect(0, TARGET_HEIGHT - 200, TARGET_WIDTH, 200);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = 'black';
-    ctx.shadowBlur = 4;
-
-    ctx.font = 'bold 30px Arial';
-    ctx.fillText('SMART PPNPN', 20, TARGET_HEIGHT - 160);
-
-    ctx.font = '24px Arial';
-    ctx.fillText(`${dateText} ${timeText} WIB`, 20, TARGET_HEIGHT - 120);
-    ctx.fillText(`${latText}, ${lonText}`, 20, TARGET_HEIGHT - 90);
-    ctx.fillText(`Jarak: ${distanceText}`, 20, TARGET_HEIGHT - 60);
-    ctx.fillText(shortAddress, 20, TARGET_HEIGHT - 30);
-
-    const compressedImage = canvas.toDataURL('image/jpeg', 0.7);
-    setPhoto(compressedImage);
-    setCameraOpen(false);
-    stopCameraStream();
-  };
-
+  // --- HANDLE CHECK-IN ---
   const handleCheckIn = async () => {
     if (!location || distance === null) {
       return toast.error('Lokasi belum terdeteksi.');
-    }
-
-    if (!photo) {
-      return toast.error('Silakan ambil foto terlebih dahulu.');
     }
 
     const isWithinRadius = distance <= OFFICE_LOCATION.radius_m;
@@ -274,49 +176,42 @@ export default function CheckInPage() {
       address.toLowerCase().includes(OFFICE_LOCATION.city.toLowerCase()) ||
       isWithinRadius;
 
-    if (!isWithinRadius || !isCityMatch) {
+    if (!isWithinRadius) {
+      return toast.error('Lokasi di luar radius kantor.');
+    }
+    if (!isCityMatch) {
       return toast.error('Lokasi di luar area kantor.');
     }
 
     setIsSubmitting(true);
-
     try {
       if (!userId) throw new Error('Anda belum login.');
 
-      const response = await fetch(photo);
-      const blob = await response.blob();
-      const fileName = `${userId}_in_${Date.now()}.jpg`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('attendance-photos')
-        .upload(fileName, blob, { contentType: 'image/jpeg' });
-
-      if (uploadError) throw uploadError;
-
-      const { data: publicUrlData } = supabase.storage
-        .from('attendance-photos')
-        .getPublicUrl(fileName);
-
-      const photoUrl = publicUrlData.publicUrl;
-
       const { data: profileCheck } = await supabase
         .from('profiles')
-        .select('position')
+        .select('id, position')
         .eq('id', userId)
         .single();
 
       const userPos = profileCheck?.position?.toUpperCase() || '';
       const now = new Date();
-      let lockTime = '06:30:00';
+      let lockTime = '06:00:00';
 
       if (shift === 'pagi') {
-        // if (userPos.includes('SATPAM')) lockTime = '07:05:00';
-        // else if (userPos.includes('CS')) lockTime = '07:30:00';
-        // else lockTime = '08:00:00';
+        // if (userPos.includes('SATPAM')) {
+        //   lockTime = '07:05:00';
+        // } else if (userPos.includes('CS')) {
+        //   lockTime = '07:30:00';
+        // } else {
+        //   lockTime = '08:00:00';
+        // }
         lockTime = '06:30:00';
       } else {
-        // if (userPos.includes('SATPAM')) lockTime = '18:05:00';
-        // else lockTime = '19:00:00';
+        // if (userPos.includes('SATPAM')) {
+        //   lockTime = '18:05:00';
+        // } else {
+        //   lockTime = '19:00:00';
+        // }
         lockTime = '17:30:00';
       }
 
@@ -327,7 +222,6 @@ export default function CheckInPage() {
         0,
         Math.floor((now.getTime() - shiftStart.getTime()) / 60000)
       );
-
       if (statusAbsen === 'Terlambat') {
         const confirmLate = window.confirm(
           `Anda terlambat ${lateMinutes} menit. Tetap lanjutkan?`
@@ -360,13 +254,21 @@ export default function CheckInPage() {
             check_in_latitude: location.lat,
             check_in_longitude: location.lon,
             check_in_distance_m: distance,
-            check_in_photo: photoUrl,
           },
         ])
         .select('id')
         .single();
 
       if (attendanceError) throw attendanceError;
+
+      // ================= RANDOM VERIFIKASI 5% PER MINGGU =================
+      const startYear = new Date(now.getFullYear(), 0, 1);
+      const days = Math.floor((now.getTime() - startYear.getTime()) / 86400000);
+      const weekNumber = Math.ceil((days + startYear.getDay() + 1) / 7);
+      const numericId = Number(attendanceData.id);
+      const randomVerify = Number.isFinite(numericId)
+        ? (numericId + weekNumber) % 100 < 5
+        : false;
 
       await supabase.from('logbooks').insert([
         {
@@ -375,6 +277,7 @@ export default function CheckInPage() {
           shift,
           log_date: todayDateWib,
           description: '',
+          activity_name: randomVerify ? 'random' : 'system',
           status: 'IN_PROGRESS',
         },
       ]);
@@ -388,23 +291,6 @@ export default function CheckInPage() {
       setIsSubmitting(false);
     }
   };
-
-  const formattedTime = currentTime.toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    timeZone: 'Asia/Jakarta',
-  });
-
-  const formattedDate = currentTime.toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'Asia/Jakarta',
-  });
-
-  if (!mounted) return null;
 
   const isButtonDisabled = isSubmitting || !canCheckIn;
 
@@ -425,16 +311,19 @@ export default function CheckInPage() {
         <div className="bg-white p-8 rounded-xl shadow-lg mb-8 text-center">
           <Clock size={48} className="text-gray-700 mx-auto mb-4" />
           <p className="text-lg font-semibold text-gray-700">Waktu Saat Ini</p>
-          <h2 suppressHydrationWarning className="text-5xl font-extrabold text-gray-900 mb-1">
-            {formattedTime}
+          <h2
+            suppressHydrationWarning
+            className="text-5xl font-extrabold text-gray-900 mb-1"
+          >
+            {mounted ? formattedTime : '--:--:--'}
           </h2>
           <p suppressHydrationWarning className="text-md text-gray-500">
-            {formattedDate}
+            {mounted ? formattedDate : 'Memuat tanggal...'}
           </p>
         </div>
 
         <div className="bg-white p-4 rounded-xl shadow-md border mb-4">
-          <label className="font-semibold text-gray-700">Pilih Shift</label>
+          <label className="font-semibold text-gray-700">Pilih Shift:</label>
           <select
             value={shift}
             onChange={(e) => setShift(e.target.value as 'pagi' | 'malam')}
@@ -446,7 +335,9 @@ export default function CheckInPage() {
         </div>
 
         <div className="bg-white p-4 rounded-xl shadow-md border mb-5">
-          <p className="font-semibold text-gray-700 mb-1">Status Lokasi</p>
+          <p className="font-semibold text-gray-700 mb-1">
+            Status Lokasi (max {OFFICE_LOCATION.radius_m}m dari kantor ):
+          </p>
           <p
             className={`text-sm ${
               distance !== null && distance <= OFFICE_LOCATION.radius_m
@@ -475,60 +366,6 @@ export default function CheckInPage() {
           </button>
         </div>
 
-        <div className="bg-white p-4 rounded-xl shadow-md border mb-5">
-          <div className="flex items-center gap-2 mb-3">
-            <Camera size={20} />
-            <p className="font-semibold text-gray-700">Foto Presensi</p>
-          </div>
-
-          {!photo && !cameraOpen && (
-            <button
-              type="button"
-              onClick={openCamera}
-              className="bg-green-600 text-white px-4 py-2 rounded-lg"
-            >
-              Buka Kamera
-            </button>
-          )}
-
-          {cameraOpen && (
-            <div className="space-y-3">
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className="w-full rounded-lg border bg-black"
-              />
-              <button
-                type="button"
-                onClick={capturePhoto}
-                className="bg-blue-900 text-white px-4 py-2 rounded-lg"
-              >
-                Ambil Foto
-              </button>
-            </div>
-          )}
-
-          {photo && (
-            <div className="space-y-3">
-              <img src={photo} alt="Preview" className="w-full rounded-lg border" />
-              <button
-                type="button"
-                onClick={() => {
-                  setPhoto(null);
-                  openCamera();
-                }}
-                className="bg-yellow-500 text-white px-4 py-2 rounded-lg"
-              >
-                Ambil Ulang
-              </button>
-            </div>
-          )}
-
-          <canvas ref={canvasRef} className="hidden" />
-        </div>
-
         <button
           type="button"
           onClick={handleCheckIn}
@@ -545,6 +382,12 @@ export default function CheckInPage() {
               ? `Sudah absen shift ${shift}`
               : 'SUBMIT ABSEN MASUK'}
         </button>
+
+        {!canCheckIn && (
+          <p className="mt-2 text-center text-xs text-amber-700">
+            Tombol terkunci karena sudah tercatat absen untuk tanggal {todayDateWib} (shift {shift}).
+          </p>
+        )}
       </main>
     </div>
   );
