@@ -274,66 +274,8 @@ const handleSubmit = async () => {
           <FeatureCard icon={BarChart2} title="Rekap Absensi" description="Lihat riwayat kehadiran bulanan." href="/rekapabsensi" />
           <FeatureCard icon={BarChart2} title="Rekap Lembur" description="Lihat riwayat lembur." href="/rekaplembur" />
           <FeatureCard icon={BarChart2} title="Perilaku Kerja" description="Masih tahap pengembangan" href="/penilaianperilaku" />
-          <FeatureCard icon={BarChart3}
-                  title="Rapor Kinerja"
-                  description="Masih tahap pengembangan" 
-                  href="#"
-                  onClick={handleOpenModal}
-                />
-        </div>
-        {open && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center">
-          <div className="bg-white p-6 rounded-lg w-80">
-            
-            <h2 className="text-lg font-bold mb-4">
-              Pilih Periode
-            </h2>
-
-            {/* Tahun */}
-            <select
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-              className="w-full border p-2 mb-3"
-            >
-              {[2024, 2025, 2026].map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
-
-            {/* Bulan */}
-            <select
-              value={month}
-              onChange={(e) => setMonth(Number(e.target.value))}
-              className="w-full border p-2 mb-4"
-            >
-              {Array.from({ length: 12 }).map((_, i) => (
-                <option key={i + 1} value={i + 1}>
-                  {i + 1}
-                </option>
-              ))}
-            </select>
-
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setOpen(false)}
-                className="px-3 py-1 border"
-              >
-                Batal
-              </button>
-
-              <button
-                onClick={handleSubmit}
-                className="px-3 py-1 bg-blue-600 text-white"
-              >
-                Lihat
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
+         </div>       
       </main>
-       
     </div>
   );
 }
