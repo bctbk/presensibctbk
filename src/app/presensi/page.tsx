@@ -307,15 +307,17 @@ export default function CheckInPage() {
 
       const userPos = profileCheck?.position?.toUpperCase() || '';
       const now = new Date();
-      let lockTime = '08:00:00';
+      let lockTime = '06:30:00';
 
       if (shift === 'pagi') {
-        if (userPos.includes('SATPAM')) lockTime = '07:05:00';
-        else if (userPos.includes('CS')) lockTime = '07:30:00';
-        else lockTime = '08:00:00';
+        // if (userPos.includes('SATPAM')) lockTime = '07:05:00';
+        // else if (userPos.includes('CS')) lockTime = '07:30:00';
+        // else lockTime = '08:00:00';
+        lockTime = '06:30:00';
       } else {
-        if (userPos.includes('SATPAM')) lockTime = '18:05:00';
-        else lockTime = '19:00:00';
+        // if (userPos.includes('SATPAM')) lockTime = '18:05:00';
+        // else lockTime = '19:00:00';
+        lockTime = '17:30:00';
       }
 
       const shiftStart = new Date(`${todayDateWib}T${lockTime}+07:00`);
