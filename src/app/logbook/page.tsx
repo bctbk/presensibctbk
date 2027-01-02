@@ -1,10 +1,8 @@
 'use client'
 
-import React, { useEffect, useState, useMemo, useRef } from 'react' // [EDIT] Tambahkan useRef untuk input kamera / file foto & video streaming kamera perangkat
+import React, { useEffect, useState, useRef } from 'react'
 import {
-  FileText, User, Calendar, Plus, Trash2, Send, ChevronLeft,
-  RefreshCw, AlertTriangle, Briefcase, ExternalLink, ClipboardCheck, // 1. Tambahkan icon baru
-  Camera, MapPin, X, CheckCircle2, SwitchCamera // [TAMBAH] Icon untuk pop-up foto, marking tag lokasi, tutup modal, konfirmasi, dan ganti kamera depan/belakang
+  FileText, ChevronLeft, RefreshCw, Camera, MapPin, X, SwitchCamera, Plus, Trash2, Send
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabaseClient'
@@ -14,21 +12,20 @@ interface UserData {
   position: string
 }
 
-// [TAMBAH] Tipe data untuk marking tag lokasi & foto istirahat siang
 interface BreakLocationTag {
   lat: number
   lng: number
   accuracy: number | null
   capturedAt: string
-  address?: string // [TAMBAH] Alamat hasil reverse geocoding untuk watermark foto
+  address?: string
 }
 
-// [TAMBAH] Standarisasi ukuran foto & bucket Supabase Storage (samakan dengan bucket presensi masuk)
+// [EDIT] Standarisasi ukuran foto VERTIKAL (9:16) & batas < 6 KB
 const ATTENDANCE_PHOTO_BUCKET = 'attendance-photos'
-const STANDARD_PHOTO_WIDTH = 320
-const STANDARD_PHOTO_HEIGHT = 180
-const STANDARD_PHOTO_QUALITY = 0.55
-const MAX_PHOTO_BYTES = 10 * 1024 // Target < 10 KB (10240 byte)
+const STANDARD_PHOTO_WIDTH = 180
+const STANDARD_PHOTO_HEIGHT = 320
+const STANDARD_PHOTO_QUALITY = 0.45
+const MAX_PHOTO_BYTES = 6 * 1024 // Target < 6 KB (6144 byte)
 
 export default function LogbookPage() {
   const router = useRouter()
@@ -40,10 +37,8 @@ export default function LogbookPage() {
   const [attendanceId, setAttendanceId] = useState<number | null>(null)
   const [shiftName, setShiftName] = useState<string>('')
   const [attendanceDate, setAttendanceDate] = useState<string>('')
-  // [TAMBAH] State presensi istirahat siang pada tabel attendances
   const [breakStart, setBreakStart] = useState<string | null>(null)
   const [breakEnd, setBreakEnd] = useState<string | null>(null)
-  // [TAMBAH] State URL foto dari kolom startfoto & endfoto di Supabase
   const [startFotoUrl, setStartFotoUrl] = useState<string | null>(null)
   const [endFotoUrl, setEndFotoUrl] = useState<string | null>(null)
 
@@ -60,18 +55,18 @@ export default function LogbookPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
   const [statusLogbook, setStatusLogbook] = useState('')
-  // [TAMBAH] State feedback & loading khusus update istirahat siang
   const [isUpdatingBreak, setIsUpdatingBreak] = useState(false)
   const [breakMessage, setBreakMessage] = useState('')
 
-  // [TAMBAH] State Pop-up Foto & Marking Tag Lokasi Istirahat Siang
+  // State Pop-up Foto & Marking Tag Lokasi Istirahat Siang
   const [breakModalType, setBreakModalType] = useState<'start' | 'end' | null>(null)
   const [photoFile, setPhotoFile] = useState<File | null>(null)
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null)
   const [locationTag, setLocationTag] = useState<BreakLocationTag | null>(null)
   const [isLocating, setIsLocating] = useState(false)
   const [locationError, setLocationError] = useState('')
-  // [TAMBAH] State kamera perangkat (default selfie 'user' + switch kamera + fallback file)
+
+  // State kamera perangkat
   const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user')
   const [cameraReady, setCameraReady] = useState(false)
   const [cameraError, setCameraError] = useState('')
@@ -79,9 +74,6 @@ export default function LogbookPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const photoInputRef = useRef<HTMLInputElement | null>(null)
-
-  // [COMMAND / NONAKTIFKAN] URL checklist ruangan dipertahankan sebagai komentar, diganti ke update attendances
-  // const checklistUrl = `https://kppn-checker.vercel.app/checklist/form?worker=${encodeURIComponent(userData.fullName)}`;
 
   // --- Daftar Tugas Sesuai Jabatan ---
   const tugasPPNPN = [
@@ -134,7 +126,6 @@ export default function LogbookPage() {
         if (userErr || !user) throw new Error('Sesi login tidak ditemukan.')
         setUserId(user.id)
 
-        // 1. AMBIL PROFILE & SET TUGAS
         const { data: profile } = await supabase
           .from('profiles')
           .select('full_name, position')
@@ -150,12 +141,8 @@ export default function LogbookPage() {
         else if (position) setStandardTasks(tugasPPNPN)
         else setStandardTasks([])
 
-        // 2. CARI ATTENDANCE YANG BELUM CHECKOUT (Logic Diperbaiki)
         const { data: activeSession, error: attError } = await supabase
           .from('attendances')
-          // [EDIT] Tambahkan break_start, break_end, startfoto, endfoto agar data tersimpan ikut dimuat
-          // .select('id, shift, attendance_date')
-          // .select('id, shift, attendance_date, break_start, break_end')
           .select('id, shift, attendance_date, break_start, break_end, startfoto, endfoto')
           .eq('user_id', user.id)
           .is('check_out', null)
@@ -173,7 +160,6 @@ export default function LogbookPage() {
 
         setAttendanceId(activeSession.id)
         setShiftName(activeSession.shift)
-        // [TAMBAH] Sinkronkan nilai awal presensi istirahat siang & foto
         setBreakStart(activeSession.break_start ?? null)
         setBreakEnd(activeSession.break_end ?? null)
         setStartFotoUrl(activeSession.startfoto ?? null)
@@ -184,7 +170,6 @@ export default function LogbookPage() {
         })
         setAttendanceDate(formattedDate)
 
-        // 3. AMBIL ATAU BUAT LOGBOOK BERDASARKAN ATTENDANCE ID
         const { data: logbook } = await supabase
           .from('logbooks')
           .select('id, status, description')
@@ -205,7 +190,6 @@ export default function LogbookPage() {
             setTasks(existingTasks.map(t => t.task_name))
           }
         } else {
-          // ================= RANDOM VERIFIKASI MINGGUAN =================
           const now = new Date()
           const startYear = new Date(now.getFullYear(), 0, 1)
           const days = Math.floor((now.getTime() - startYear.getTime()) / 86400000)
@@ -240,14 +224,12 @@ export default function LogbookPage() {
     fetchData()
   }, [])
 
-  // [TAMBAH] Bersihkan object URL preview foto saat unmount / ganti foto
   useEffect(() => {
     return () => {
       if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl)
     }
   }, [photoPreviewUrl])
 
-  // [TAMBAH] Hentikan stream kamera perangkat agar lampu/izin kamera mati saat modal tutup
   const stopCameraStream = () => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop())
@@ -260,7 +242,6 @@ export default function LogbookPage() {
     setCameraReady(false)
   }
 
-  // [EDIT] Nyalakan kamera perangkat (default selfie 'user') dengan constraint fleksibel & onloadedmetadata aman
   const startCameraStream = async (facing: 'user' | 'environment') => {
     setCameraError('')
     setCameraReady(false)
@@ -279,7 +260,8 @@ export default function LogbookPage() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          facingMode: facing === 'user' ? { ideal: 'user' } : { ideal: 'environment' }
+          facingMode: facing === 'user' ? { ideal: 'user' } : { ideal: 'environment' },
+          aspectRatio: { ideal: 9 / 16 }
         },
         audio: false
       })
@@ -318,7 +300,7 @@ export default function LogbookPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [breakModalType, cameraFacing, photoPreviewUrl])
 
-  // [TAMBAH] Kompresi & downscale bertahap hingga < 10 KB
+  // [EDIT] Kompresi & downscale bertahap hingga < 6 KB
   const blobToFileUnderLimit = async (
     sourceCanvas: HTMLCanvasElement,
     fileName: string,
@@ -327,10 +309,10 @@ export default function LogbookPage() {
     let workingCanvas = sourceCanvas
     let bestBlob: Blob | null = null
 
-    for (let pass = 0; pass < 6; pass++) {
+    for (let pass = 0; pass < 8; pass++) {
       let quality = STANDARD_PHOTO_QUALITY
 
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < 8; i++) {
         const blob = await new Promise<Blob | null>((resolve) =>
           workingCanvas.toBlob((b) => resolve(b), 'image/jpeg', quality)
         )
@@ -340,12 +322,12 @@ export default function LogbookPage() {
         if (blob.size < maxBytes) {
           return new File([blob], fileName, { type: 'image/jpeg' })
         }
-        quality = Math.max(0.12, quality - 0.08)
+        quality = Math.max(0.08, quality - 0.06)
       }
 
       const nextCanvas = document.createElement('canvas')
-      nextCanvas.width = Math.max(128, Math.round(workingCanvas.width * 0.7))
-      nextCanvas.height = Math.max(72, Math.round(workingCanvas.height * 0.7))
+      nextCanvas.width = Math.max(90, Math.round(workingCanvas.width * 0.72))
+      nextCanvas.height = Math.max(160, Math.round(workingCanvas.height * 0.72))
       const nextCtx = nextCanvas.getContext('2d')
       if (!nextCtx) break
       nextCtx.drawImage(workingCanvas, 0, 0, nextCanvas.width, nextCanvas.height)
@@ -355,7 +337,7 @@ export default function LogbookPage() {
     return bestBlob ? new File([bestBlob], fileName, { type: 'image/jpeg' }) : null
   }
 
-  // [EDIT] Helper standarisasi ukuran + masking & watermark ALAMAT (menggantikan nama user)
+  // [EDIT] Standarisasi ukuran VERTIKAL (180x320) + masking & watermark alamat
   const drawCoverAndMask = (
     source: CanvasImageSource,
     srcWidth: number,
@@ -396,41 +378,44 @@ export default function LogbookPage() {
       ctx.drawImage(source, offsetX, offsetY, drawW, drawH, 0, 0, STANDARD_PHOTO_WIDTH, STANDARD_PHOTO_HEIGHT)
       ctx.restore()
 
-      // Masking panel bawah untuk watermark alamat
-      const boxHeight = 46
+      const boxHeight = 58
       const boxY = STANDARD_PHOTO_HEIGHT - boxHeight
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)'
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)'
       ctx.fillRect(0, boxY, STANDARD_PHOTO_WIDTH, boxHeight)
 
-      const addressText = loc ? [
-      `${loc.lat}, ${loc.lng}`,
-      loc.accuracy != null ? `±${loc.accuracy}m` : null,
-      loc.address?.trim() || null]
-      .filter(Boolean)
-      .join(' | ')
-  : 'Lokasi belum tersedia'
+      const addressText = loc
+        ? [
+            `${loc.lat}, ${loc.lng}`,
+            loc.accuracy != null ? `±${loc.accuracy}m` : null,
+            loc.address?.trim() || null
+          ]
+            .filter(Boolean)
+            .join(' | ')
+        : 'Lokasi belum tersedia'
 
       ctx.fillStyle = '#fbbf24'
-      ctx.font = 'bold 10px sans-serif'
+      ctx.font = 'bold 8px sans-serif'
       ctx.fillText(
         `${type === 'start' ? 'START' : 'END'} | ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`,
-        8,
-        boxY + 14
+        6,
+        boxY + 11
       )
 
       ctx.fillStyle = '#f8fafc'
-      ctx.font = '9px sans-serif'
-      ctx.fillText(addressText.slice(0, 56), 8, boxY + 28)
-      if (addressText.length > 56) {
-        ctx.fillText(addressText.slice(56, 112), 8, boxY + 40)
+      ctx.font = '7px sans-serif'
+      ctx.fillText(addressText.slice(0, 30), 6, boxY + 23)
+      if (addressText.length > 30) {
+        ctx.fillText(addressText.slice(30, 60), 6, boxY + 34)
+      }
+      if (addressText.length > 60) {
+        ctx.fillText(addressText.slice(60, 90), 6, boxY + 45)
       }
 
-      const fileName = `istirahat_${type ?? 'break'}_${attendanceId ?? 'sess'}.jpg`
+      const fileName = `istirahat_${type ?? 'break'}_${attendanceId ?? 'sess'}_${Date.now()}.jpg`;
       blobToFileUnderLimit(canvas, fileName, MAX_PHOTO_BYTES).then(resolve)
     })
   }
 
-  // [EDIT] Jepret foto selfie langsung dari kamera perangkat + watermark alamat
   const captureFromCamera = async () => {
     const video = videoRef.current
     if (!video || !cameraReady) return
@@ -451,7 +436,6 @@ export default function LogbookPage() {
     stopCameraStream()
   }
 
-  // [TAMBAH] Reverse geocoding koordinat GPS ke alamat singkat untuk watermark foto
   const reverseGeocodeAddress = async (lat: number, lng: number): Promise<string> => {
     try {
       const res = await fetch(
@@ -466,7 +450,6 @@ export default function LogbookPage() {
     }
   }
 
-  // [TAMBAH] Ambil koordinat GPS + alamat untuk marking tag lokasi & watermark foto
   const captureLocationTag = () => {
     setLocationError('')
     if (!navigator.geolocation) {
@@ -500,7 +483,6 @@ export default function LogbookPage() {
     )
   }
 
-  // [TAMBAH] Buka pop-up foto (default kamera depan / selfie) & otomatis ambil marking tag lokasi
   const openBreakModal = (type: 'start' | 'end') => {
     if (!attendanceId || !userId) return
     if (type === 'end' && !breakStart) {
@@ -520,7 +502,6 @@ export default function LogbookPage() {
     captureLocationTag()
   }
 
-  // [TAMBAH] Tutup pop-up foto
   const closeBreakModal = () => {
     stopCameraStream()
     setBreakModalType(null)
@@ -531,7 +512,6 @@ export default function LogbookPage() {
     setCameraError('')
   }
 
-  // [EDIT] Handler ambil selfie dari kamera perangkat via input file lalu standarkan ukuran & watermark alamat
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawFile = e.target.files?.[0] || null
     if (!rawFile) return
@@ -557,7 +537,6 @@ export default function LogbookPage() {
     img.src = tempUrl
   }
 
-  // [EDIT] Handler update presensi start & end istirahat siang + upload foto (startfoto / endfoto) + simpan GPS ke DB
   const handleBreakAttendance = async (type: 'start' | 'end') => {
     if (!attendanceId || !userId) return
     if (type === 'end' && !breakStart) {
@@ -569,7 +548,7 @@ export default function LogbookPage() {
       return
     }
     if (photoFile.size >= MAX_PHOTO_BYTES) {
-      setLocationError('Ukuran foto masih 10 KB atau lebih. Silakan foto ulang.')
+      setLocationError('Ukuran foto masih 6 KB atau lebih. Silakan foto ulang.')
       return
     }
     if (!locationTag) {
@@ -584,7 +563,6 @@ export default function LogbookPage() {
     const nowIso = new Date().toISOString()
 
     try {
-      // [EDIT] Standarkan path & bucket agar sama dengan presensi masuk (upsert menghindari duplikat)
       const filePath = `break/${userId}/${attendanceId}_${type}.jpg`
 
       const { error: uploadErr } = await supabase.storage
@@ -599,7 +577,6 @@ export default function LogbookPage() {
 
       const fotoUrl = publicUrlData.publicUrl
 
-      // [EDIT] Payload update menyertakan kolom startfoto / endfoto serta metadata GPS ke DB
       const payload =
         type === 'start'
           ? {
@@ -640,7 +617,6 @@ export default function LogbookPage() {
     }
   }
 
-  // --- Logic Tambah Tugas ---
   const addTask = () => {
     let newTask = selectedTask
     if (selectedTask === 'Lainnya' && otherTask.trim() !== '') newTask = otherTask.trim()
@@ -652,7 +628,6 @@ export default function LogbookPage() {
 
   const removeTask = (index: number) => setTasks(prev => prev.filter((_, i) => i !== index))
 
-  // --- Logic Submit Logbook ---
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!logbookId || tasks.length === 0) {
@@ -711,7 +686,12 @@ export default function LogbookPage() {
         </h1>
       </header>
 
-      {/* INFO ABSEN AKTIF + TOMBOL CEKLIST RUANGAN */}
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-6 text-sm font-medium">
+          {error}
+        </div>
+      )}
+
       {!error && (
         <div className="bg-white p-5 rounded-xl shadow-sm border-l-4 border-blue-500 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
@@ -719,31 +699,15 @@ export default function LogbookPage() {
             <p className="text-lg font-bold text-gray-800 mt-1">
               SHIFT {shiftName ? shiftName.toUpperCase() : '-'}
             </p>
-            <p className="text-sm text-gray-600">
-              {attendanceDate}
+            <p className="text-sm text-gray-600">{attendanceDate}</p>
+            <p className="text-xs text-gray-500 mt-1">
+              {userData.fullName} {userData.position ? `• ${userData.position}` : ''}
             </p>
             <div className={`inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-bold ${statusLogbook === 'COMPLETED' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
               {statusLogbook === 'COMPLETED' ? 'STATUS: SELESAI' : 'STATUS: BELUM SELESAI'}
             </div>
           </div>
 
-          {/* [COMMAND / NONAKTIFKAN] TOMBOL KE LINK CEKLIST RUANGAN diganti ke presensi istirahat siang
-          <div className="flex flex-col gap-2">
-            <label className="text-[10px] font-bold text-gray-400 uppercase">Input Khusus Ruangan:</label>
-            <a 
-              href={checklistUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-center gap-2 bg-orange-500 hover:bg-orange-600 text-white px-5 py-3 rounded-xl font-bold text-sm shadow-md shadow-orange-200 transition-all active:scale-95"
-            >
-              <ClipboardCheck size={18} />
-              Buka Form Checklist Ruangan
-              <ExternalLink size={14} className="opacity-70" />
-            </a>
-          </div>
-          */}
-
-          {/* [EDIT] Tombol presensi istirahat siang kini membuka pop-up selfie kamera + marking tag lokasi */}
           <div className="flex flex-col gap-2 min-w-[280px]">
             <label className="text-[10px] font-bold text-gray-400 uppercase">Presensi Istirahat Siang:</label>
             <div className="flex flex-wrap gap-2">
@@ -791,10 +755,79 @@ export default function LogbookPage() {
         </div>
       )}
 
-      {/* [TAMBAH] Pop-up Selfie Kamera Perangkat + Marking Tag Lokasi Saat Istirahat Siang */}
+      {!error && (
+        <form onSubmit={handleSubmit} className="bg-white p-5 rounded-xl shadow-sm space-y-5">
+          <div>
+            <label className="block text-sm font-bold text-gray-700 mb-2">Daftar Tugas</label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <select
+                value={selectedTask}
+                onChange={(e) => setSelectedTask(e.target.value)}
+                className="flex-1 border border-gray-300 rounded-xl px-3 py-2.5 text-sm"
+              >
+                <option value="">-- Pilih Tugas --</option>
+                {standardTasks.map((task) => (
+                  <option key={task} value={task}>{task}</option>
+                ))}
+              </select>
+              {selectedTask === 'Lainnya' && (
+                <input
+                  type="text"
+                  value={otherTask}
+                  onChange={(e) => setOtherTask(e.target.value)}
+                  placeholder="Tulis tugas lainnya..."
+                  className="flex-1 border border-gray-300 rounded-xl px-3 py-2.5 text-sm"
+                />
+              )}
+              <button
+                type="button"
+                onClick={addTask}
+                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-1"
+              >
+                <Plus size={16} /> Tambah
+              </button>
+            </div>
+
+            {tasks.length > 0 && (
+              <ul className="mt-3 space-y-2">
+                {tasks.map((t, idx) => (
+                  <li key={`${t}-${idx}`} className="flex items-center justify-between bg-gray-50 px-3 py-2 rounded-lg text-sm">
+                    <span>{t}</span>
+                    <button type="button" onClick={() => removeTask(idx)} className="text-red-600 hover:text-red-800">
+                      <Trash2 size={16} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-bold text-gray-700 mb-2">Catatan / Uraian</label>
+            <textarea
+              rows={4}
+              value={formData.description}
+              onChange={(e) => setFormData({ description: e.target.value })}
+              placeholder="Tuliskan ringkasan pekerjaan hari ini..."
+              className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white px-6 py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2"
+          >
+            <Send size={16} />
+            {isSubmitting ? 'Menyimpan...' : 'Simpan Logbook'}
+          </button>
+        </form>
+      )}
+
+      {/* Pop-up Selfie Kamera Perangkat + Marking Tag Lokasi Saat Istirahat Siang */}
       {breakModalType && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-base font-bold text-gray-800 flex items-center gap-2">
                 <Camera className="text-blue-600" size={18} />
@@ -805,7 +838,6 @@ export default function LogbookPage() {
               </button>
             </div>
 
-            {/* Marking Tag Lokasi & Alamat */}
             <div className="bg-blue-50 border border-blue-100 rounded-xl p-3 text-xs space-y-1">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-blue-900 flex items-center gap-1">
@@ -824,110 +856,105 @@ export default function LogbookPage() {
                 <>
                   <p className="text-blue-900 font-medium">{locationTag.address}</p>
                   <p className="text-blue-700 font-mono text-[11px]">
-                    {locationTag.lat}, {locationTag.lng} {locationTag.accuracy ? `(±${locationTag.accuracy}m)` : ''}
+                    {locationTag.lat}, {locationTag.lng} {locationTag.accuracy != null ? `(±${locationTag.accuracy}m)` : ''}
                   </p>
                 </>
               ) : (
-                <p className="text-gray-500">Menunggu koordinat & alamat lokasi...</p>
+                <p className="text-blue-700">Menunggu koordinat GPS...</p>
               )}
             </div>
 
-            {/* [EDIT] Kamera perangkat langsung (default selfie 'user') + fallback capture="user" */}
-            <div>
-              <canvas ref={canvasRef} className="hidden" />
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                capture={cameraFacing === 'user' ? 'user' : 'environment'}
-                onChange={handlePhotoChange}
-                className="hidden"
-              />
+            {cameraError && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-3 text-xs">
+                {cameraError}
+              </div>
+            )}
 
+            {locationError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-xs">
+                {locationError}
+              </div>
+            )}
+
+            <div className="flex flex-col items-center gap-3">
               {!photoPreviewUrl ? (
-                <div className="space-y-2">
-                  <div className="relative rounded-xl overflow-hidden bg-slate-900 border aspect-video flex items-center justify-center">
-                    <video
-                      ref={videoRef}
-                      playsInline
-                      muted
-                      autoPlay
-                      className={`w-full h-full object-cover ${cameraFacing === 'user' ? '-scale-x-100' : ''}`}
-                    />
-                    <div className="pointer-events-none absolute inset-2 border-2 border-white/40 rounded-lg" />
-                    {locationTag && (
-                      <div className="absolute bottom-2 left-2 right-2 bg-black/75 text-white text-[11px] px-2.5 py-1 rounded-md flex items-center gap-1 truncate">
-                        <MapPin size={12} className="text-amber-400 flex-shrink-0" />
-                        <span className="truncate">{locationTag.address || `${locationTag.lat}, ${locationTag.lng}`}</span>
-                      </div>
-                    )}
+                <>
+                  <video
+                    ref={videoRef}
+                    playsInline
+                    muted
+                    className={`aspect-[9/16] w-full max-w-[230px] object-cover rounded-xl bg-black ${
+                      cameraFacing === 'user' ? 'scale-x-[-1]' : ''
+                    }`}
+                  />
+                  <div className="flex flex-wrap gap-2 w-full justify-center">
                     <button
                       type="button"
-                      onClick={() => setCameraFacing((prev) => (prev === 'user' ? 'environment' : 'user'))}
-                      className="absolute top-2 right-2 bg-black/65 hover:bg-black/80 text-white text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+                      onClick={() => setCameraFacing(prev => prev === 'user' ? 'environment' : 'user')}
+                      className="px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5"
                     >
-                      <SwitchCamera size={14} />
-                      {cameraFacing === 'user' ? 'Kamera Belakang' : 'Kamera Depan'}
+                      <SwitchCamera size={15} /> Ganti Kamera
                     </button>
-                  </div>
-
-                  <div className="flex gap-2">
                     <button
                       type="button"
                       disabled={!cameraReady}
                       onClick={captureFromCamera}
-                      className="flex-1 bg-amber-500 hover:bg-amber-600 disabled:bg-gray-300 text-white py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5"
+                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white text-xs font-bold flex items-center gap-1.5"
                     >
-                      <Camera size={16} />
-                      {cameraReady ? 'Ambil Foto Selfie' : 'Membuka Kamera...'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => photoInputRef.current?.click()}
-                      className="px-3.5 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-xs font-semibold hover:bg-gray-50"
-                    >
-                      Ambil Selfie (File)
+                      <Camera size={15} /> Jepret Selfie
                     </button>
                   </div>
-                </div>
+                </>
               ) : (
-                <div className="space-y-2">
-                  <div className="relative rounded-xl overflow-hidden border aspect-video bg-slate-900">
-                    <img src={photoPreviewUrl} alt="Preview Selfie Istirahat" className="w-full h-full object-cover" />
-                  </div>
+                <div className="flex flex-col items-center gap-2 w-full">
+                  <img
+                    src={photoPreviewUrl}
+                    alt="Preview selfie vertikal"
+                    className="aspect-[9/16] w-full max-w-[200px] object-contain rounded-xl border bg-slate-900"
+                  />
                   {photoFile && (
-                    <p className="text-[11px] text-gray-500">
-                      Ukuran file: {(photoFile.size / 1024).toFixed(1)} KB (target &lt; 10 KB)
+                    <p className="text-xs text-gray-600">
+                      Ukuran file: <strong>{(photoFile.size / 1024).toFixed(2)} KB</strong> (target &lt; 6 KB)
                     </p>
                   )}
                   <button
                     type="button"
                     onClick={() => {
+                      setPhotoFile(null)
                       if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl)
                       setPhotoPreviewUrl(null)
-                      setPhotoFile(null)
                     }}
-                    className="w-full py-2 rounded-xl border border-gray-300 text-gray-700 text-xs font-semibold hover:bg-gray-50"
+                    className="text-xs text-blue-700 font-semibold underline"
                   >
-                    Foto Ulang Selfie
+                    Foto Ulang
                   </button>
                 </div>
               )}
+
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                capture="user"
+                onChange={handlePhotoChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                className="text-xs text-gray-600 underline"
+              >
+                Ambil Selfie (File)
+              </button>
             </div>
 
-            {cameraError && (
-              <p className="text-xs text-amber-700 font-medium">{cameraError}</p>
-            )}
+            <canvas ref={canvasRef} className="hidden" />
 
-            {locationError && (
-              <p className="text-xs text-red-600 font-medium">{locationError}</p>
-            )}
-
-            <div className="flex gap-2 pt-1">
+            <div className="flex gap-2 pt-2 border-t">
               <button
                 type="button"
                 onClick={closeBreakModal}
-                className="flex-1 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-semibold text-sm"
+                className="flex-1 py-2.5 rounded-xl border text-sm font-semibold text-gray-700"
               >
                 Batal
               </button>
@@ -935,125 +962,14 @@ export default function LogbookPage() {
                 type="button"
                 disabled={isUpdatingBreak || !photoFile || !locationTag}
                 onClick={() => handleBreakAttendance(breakModalType)}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white font-bold text-sm flex items-center justify-center gap-1.5"
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white text-sm font-bold"
               >
-                {isUpdatingBreak ? <RefreshCw size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
-                {isUpdatingBreak ? 'Menyimpan...' : `Simpan ${breakModalType === 'start' ? 'startfoto' : 'endfoto'}`}
+                {isUpdatingBreak ? 'Mengunggah...' : 'Simpan Presensi'}
               </button>
             </div>
           </div>
         </div>
-      )}
-
-      {/* ERROR MESSAGE */}
-      {error && (
-        <div className="mb-6 flex flex-col items-center justify-center bg-red-50 text-red-800 border border-red-200 rounded-lg p-6 text-center">
-          <AlertTriangle size={32} className="mb-2 text-red-600" />
-          <p className="font-bold text-lg mb-1">Akses Ditolak</p>
-          <p className="text-sm">{error}</p>
-          <button onClick={() => router.push('/checkinpage')} className="mt-4 bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-red-700">
-            Pergi ke Absen Masuk
-          </button>
-        </div>
-      )}
-
-      {/* FORM LOGBOOK */}
-      {!error && (
-        <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-lg p-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-4 border-b border-gray-100">
-            <Input label="Nama Pegawai" value={userData.fullName} icon={User} readOnly />
-            <Input label="Jabatan" value={userData.position} icon={Briefcase} readOnly />
-          </div>
-
-          <div className="space-y-3">
-            <label className="text-sm font-bold text-gray-700">Daftar Tugas / Pekerjaan</label>
-
-            <div className="flex gap-2">
-              <select
-                value={selectedTask}
-                onChange={(e) => setSelectedTask(e.target.value)}
-                className="flex-1 min-w-0 border border-gray-300 rounded-lg p-3 bg-white focus:ring-2 focus:ring-blue-100 outline-none transition"
-              >
-                <option value="">-- Pilih tugas rutin --</option>
-                {standardTasks.map((t, i) => <option key={i}>{t}</option>)}
-              </select>
-              <button type="button" onClick={addTask} className="flex-shrink-0 w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white p-3 rounded-lg transition shadow-md flex items-center justify-center min-w-[50px]">
-                <Plus size={20} />
-              </button>
-            </div>
-
-            {selectedTask === 'Lainnya' && (
-              <input
-                value={otherTask}
-                onChange={(e) => setOtherTask(e.target.value)}
-                placeholder="Tulis tugas lainnya secara manual..."
-                className="w-full border border-gray-300 p-3 rounded-lg focus:ring-2 focus:ring-blue-100 outline-none animate-in fade-in"
-              />
-            )}
-
-            {tasks.length > 0 ? (
-              <div className="mt-4 space-y-2">
-                {tasks.map((task, i) => (
-                  <div key={i} className="flex justify-between items-center bg-blue-50 p-3 rounded-lg border border-blue-100 animate-in fade-in slide-in-from-top-2">
-                    <span className="text-sm font-medium text-blue-900 flex items-center gap-2">
-                      <div className="w-2 h-2 bg-blue-500 rounded-full"></div> {task}
-                    </span>
-                    <button type="button" onClick={() => removeTask(i)} className="text-red-400 hover:text-red-600 transition p-1">
-                      <Trash2 size={18} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-8 border-2 border-dashed border-gray-200 rounded-lg text-gray-400 text-sm bg-gray-50">
-                Belum ada tugas yang ditambahkan.<br />Silakan pilih tugas di atas.
-              </div>
-            )}
-          </div>
-
-          <div>
-            <label className="text-sm font-bold text-gray-700 mb-2 block">Keterangan Tambahan / Kendala</label>
-            <textarea
-              value={formData.description}
-              onChange={(e) => setFormData({ description: e.target.value })}
-              rows={4}
-              className="w-full border border-gray-300 rounded-lg p-3 resize-none focus:ring-2 focus:ring-blue-100 outline-none transition"
-              placeholder="Tulis detail pekerjaan atau kendala yang dihadapi (Opsional)..."
-            />
-          </div>
-
-          <div className="pt-2">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className={`w-full flex justify-center items-center gap-2 text-white py-4 rounded-xl font-bold shadow-lg transition transform active:scale-95 ${
-                isSubmitting ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-900 hover:bg-blue-800 shadow-blue-500/30'
-              }`}
-            >
-              {isSubmitting ? <RefreshCw size={20} className="animate-spin" /> : <Send size={20} />}
-              {isSubmitting ? 'Menyimpan...' : statusLogbook === 'COMPLETED' ? 'Update & Simpan' : 'Submit Logbook (Selesai)'}
-            </button>
-            <p className="text-center text-xs text-gray-500 mt-3">
-              *Setelah logbook selesai (COMPLETED), tombol Absen Pulang di dashboard akan aktif.
-            </p>
-          </div>
-        </form>
       )}
     </div>
   )
 }
-
-// --- Reusable Input Component ---
-const Input = ({ label, value, icon: Icon, readOnly = false }: any) => (
-  <div className="space-y-1">
-    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{label}</label>
-    <div className={`flex items-center border rounded-lg overflow-hidden ${readOnly ? 'bg-gray-50 border-gray-200' : 'border-gray-300 bg-white'}`}>
-      {Icon && <div className="pl-3 text-gray-400"><Icon size={18} /></div>}
-      <input
-        value={value}
-        readOnly={readOnly}
-        className={`w-full p-3 text-sm outline-none ${readOnly ? 'text-gray-600 bg-gray-50' : 'text-gray-900'}`}
-      />
-    </div>
-  </div>
-)
