@@ -23,6 +23,9 @@ export default function LogbookPage() {
   const [attendanceId, setAttendanceId] = useState<number | null>(null)
   const [shiftName, setShiftName] = useState<string>('')
   const [attendanceDate, setAttendanceDate] = useState<string>('')
+  // [TAMBAH] State presensi istirahat siang pada tabel attendances
+  const [breakStart, setBreakStart] = useState<string | null>(null)
+  const [breakEnd, setBreakEnd] = useState<string | null>(null)
 
   // Data Logbook
   const [logbookId, setLogbookId] = useState<number | null>(null)
@@ -37,9 +40,12 @@ export default function LogbookPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
   const [statusLogbook, setStatusLogbook] = useState('')
+  // [TAMBAH] State feedback & loading khusus update istirahat siang
+  const [isUpdatingBreak, setIsUpdatingBreak] = useState(false)
+  const [breakMessage, setBreakMessage] = useState('')
 
-  // URL UNTUK CHECKLIST RUANGAN
-  const checklistUrl = `https://kppn-checker.vercel.app/checklist/form?worker=${encodeURIComponent(userData.fullName)}`;
+  // [COMMAND / NONAKTIFKAN] URL checklist ruangan dipertahankan sebagai komentar, diganti ke update attendances
+  // const checklistUrl = `https://kppn-checker.vercel.app/checklist/form?worker=${encodeURIComponent(userData.fullName)}`;
 
   // --- Daftar Tugas Sesuai Jabatan ---
   const tugasPPNPN = [
@@ -112,7 +118,9 @@ export default function LogbookPage() {
         // Kita cari data absen user ini yang kolom 'check_out' nya masih NULL
         const { data: activeSession, error: attError } = await supabase
           .from('attendances')
-          .select('id, shift, attendance_date')
+          // [EDIT] Tambahkan break_start, break_end agar jam istirahat tersimpan ikut dimuat
+          // .select('id, shift, attendance_date')
+          .select('id, shift, attendance_date, break_start, break_end')
           .eq('user_id', user.id)
           .is('check_out', null) // FILTER PENTING: Hanya yang belum pulang
           .order('check_in', { ascending: false }) // Ambil yang paling baru
@@ -131,6 +139,9 @@ export default function LogbookPage() {
         // Set data absen aktif
         setAttendanceId(activeSession.id)
         setShiftName(activeSession.shift)
+        // [TAMBAH] Sinkronkan nilai awal presensi istirahat siang
+        setBreakStart(activeSession.break_start ?? null)
+        setBreakEnd(activeSession.break_end ?? null)
         
         // Format tanggal agar enak dibaca (ambil dari tanggal absen aslinya)
         const formattedDate = new Date(activeSession.attendance_date).toLocaleDateString('id-ID', {
@@ -198,6 +209,47 @@ export default function LogbookPage() {
 
     fetchData()
   }, []) // Run sekali saat mount
+
+  // [TAMBAH] Handler update presensi start & end istirahat siang ke tabel attendances
+  const handleBreakAttendance = async (type: 'start' | 'end') => {
+    if (!attendanceId || !userId) return
+    if (type === 'end' && !breakStart) {
+      setError('Klik "Mulai Istirahat Siang" terlebih dahulu.')
+      return
+    }
+
+    setIsUpdatingBreak(true)
+    setError('')
+    setBreakMessage('')
+
+    const nowIso = new Date().toISOString()
+    const payload = type === 'start' ? { break_start: nowIso } : { break_end: nowIso }
+
+    try {
+      const { data, error: breakErr } = await supabase
+        .from('attendances')
+        .update(payload)
+        .eq('id', attendanceId)
+        .eq('user_id', userId)
+        .select('break_start, break_end')
+        .single()
+
+      if (breakErr) throw breakErr
+
+      setBreakStart(data.break_start ?? null)
+      setBreakEnd(data.break_end ?? null)
+      setBreakMessage(
+        type === 'start'
+          ? 'Presensi mulai istirahat siang berhasil dicatat.'
+          : 'Presensi selesai istirahat siang berhasil dicatat.'
+      )
+    } catch (err: any) {
+      console.error('Break update error:', err)
+      setError(err.message || 'Gagal mencatat presensi istirahat siang.')
+    } finally {
+      setIsUpdatingBreak(false)
+    }
+  }
 
   // --- Logic Tambah Tugas ---
   const addTask = () => {
@@ -290,7 +342,7 @@ export default function LogbookPage() {
             </div>
           </div>
 
-          {/* TOMBOL KE LINK CEKLIST RUANGAN */}
+          {/* [COMMAND / NONAKTIFKAN] TOMBOL KE LINK CEKLIST RUANGAN diganti ke presensi istirahat siang
           <div className="flex flex-col gap-2">
             <label className="text-[10px] font-bold text-gray-400 uppercase">Input Khusus Ruangan:</label>
             <a 
@@ -303,6 +355,37 @@ export default function LogbookPage() {
               Buka Form Checklist Ruangan
               <ExternalLink size={14} className="opacity-70" />
             </a>
+          </div>
+          */}
+
+          {/* [TAMBAH] Tombol update presensi start & end istirahat siang pada tabel attendances */}
+          <div className="flex flex-col gap-2 min-w-[260px]">
+            <label className="text-[10px] font-bold text-gray-400 uppercase">Presensi Istirahat Siang:</label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={isUpdatingBreak || Boolean(breakStart)}
+                onClick={() => handleBreakAttendance('start')}
+                className="flex-1 bg-amber-500 hover:bg-amber-600 disabled:bg-gray-300 text-white px-4 py-2.5 rounded-xl font-bold text-sm transition-all active:scale-95"
+              >
+                {breakStart ? 'Sudah Mulai Istirahat' : 'Mulai Istirahat Siang'}
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingBreak || !breakStart || Boolean(breakEnd)}
+                onClick={() => handleBreakAttendance('end')}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white px-4 py-2.5 rounded-xl font-bold text-sm transition-all active:scale-95"
+              >
+                {breakEnd ? 'Sudah Selesai Istirahat' : 'Selesai Istirahat Siang'}
+              </button>
+            </div>
+            <p className="text-xs text-gray-500">
+              Mulai: {breakStart ? new Date(breakStart).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-'} |{' '}
+              Selesai: {breakEnd ? new Date(breakEnd).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-'}
+            </p>
+            {breakMessage && (
+              <p className="text-xs font-semibold text-emerald-700">{breakMessage}</p>
+            )}
           </div>
         </div>
       )}
